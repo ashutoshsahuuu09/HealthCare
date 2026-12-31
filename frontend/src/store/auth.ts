@@ -19,7 +19,9 @@ interface AuthState {
 export const useAuth = create<AuthState>((set) => ({
   token: typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null,
   user: null,
-  hydrating: false,
+  // A stored token means we start in the "validating" state, so returning
+  // users see a spinner instead of a login flash.
+  hydrating: typeof localStorage !== 'undefined' && localStorage.getItem(TOKEN_KEY) !== null,
 
   login: async (email, password) => {
     const response = await authApi.login(email, password)

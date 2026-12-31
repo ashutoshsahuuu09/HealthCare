@@ -15,6 +15,7 @@ import { UsersPage } from './pages/UsersPage'
 
 export default function App() {
   const hydrate = useAuth((state) => state.hydrate)
+  const logout = useAuth((state) => state.logout)
   const navigate = useNavigate()
 
   // Validate any stored token once on boot.
@@ -24,10 +25,13 @@ export default function App() {
 
   // A 401 from anywhere in the app clears the session and returns to login.
   useEffect(() => {
-    const onUnauthorized = () => navigate('/login', { replace: true })
+    const onUnauthorized = () => {
+      logout()
+      navigate('/login', { replace: true })
+    }
     window.addEventListener('hs:unauthorized', onUnauthorized)
     return () => window.removeEventListener('hs:unauthorized', onUnauthorized)
-  }, [navigate])
+  }, [navigate, logout])
 
   return (
     <Routes>

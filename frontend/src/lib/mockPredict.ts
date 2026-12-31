@@ -233,100 +233,184 @@ export async function parseEcgText(file: File): Promise<number[]> {
   return samples
 }
 
-/** A plausible synthetic ECG trace when no samples could be parsed. */
-function syntheticTrace(rand: () => number, beats: number, fs: number): number[] {
-  const samples: number[] = []
-  const beatLength = Math.round(fs * 0.86)
-  for (let beat = 0; beat < beats; beat++) {
-    const amplitude = 0.9 + rand() * 0.5
-    for (let i = 0; i < beatLength; i++) {
-      const phase = i / beatLength
-      // Rough P-QRS-T morphology in mV.
-      let value = 0
-      value += 0.12 * Math.exp(-((phase - 0.18) ** 2) / 0.0018) // P
-      value -= 0.08 * Math.exp(-((phase - 0.3) ** 2) / 0.0004) // Q
-      value += 1.15 * amplitude * Math.exp(-((phase - 0.34) ** 2) / 0.0006) // R
-      value -= 0.28 * amplitude * Math.exp(-((phase - 0.39) ** 2) / 0.0009) // S
-      value += 0.22 * Math.exp(-((phase - 0.6) ** 2) / 0.006) // T
-      value += (rand() - 0.5) * 0.035 // baseline noise
-      samples.push(value)
-    }
+/** A plausible synthetic P-QRS-T morphology (mV) for one beat. */
+function beatWaveform(rand: () => number, fs: number, wide: boolean): number[] {
+  const length = Math.round(fs * 0.9)
+  const amplitude = 0.9 + rand() * 0.5
+  const qrsWidth = wide ? 0.0045 : 0.0006 // a wide QRS marks ventricular ectopy
+  const out: number[] = []
+  for (let i = 0; i < length; i++) {
+    const phase = i / length
+    // Rough P-QRS-T morphology in mV.
+    let value = 0
+    value += 0.12 * Math.exp(-((phase - 0.18) ** 2) / 0.0018) // P
+    value -= 0.08 * Math.exp(-((phase - 0.3) ** 2) / 0.0004) // Q
+    value += (wide ? 0.9 : 1.15) * amplitude * Math.exp(-((phase - 0.34) ** 2) / qrsWidth) // R
+    value -= 0.28 * amplitude * Math.exp(-((phase - 0.39) ** 2) / 0.0009) // S
+    value += 0.22 * Math.exp(-((phase - 0.6) ** 2) / 0.006) // T
+    value += (rand() - 0.5) * 0.035 // baseline noise
+    out.push(value)
   }
-  return samples
+  return out
 }
 
-function labelBeat(rrMs: number, rand: () => number, fs: number): BeatLabel {
-  // Simplified rhythm logic: tachy/brady-ish RR windows stand in for the
-  // AAMI classes (N normal, S supraventricular, V ventricular, F fusion,
-  // Q unclassifiable).
+/**
+ * Plan beat positions with realistic RR variability (680–960 ms) plus
+ * occasional ectopy: shortcouplets (420 ms → ventricular) and long pauses
+ * (1350 ms → unclassifiable), so the demo strip is never a metronome.
+ */
+function planBeats(rand: () => number, fs: number): { onsets: number[]; labels: BeatLabel[] } {
+  const onsets: number[] = []
+  const labels: BeatLabel[] = []
+  let cursor = 0
+  let previous: number | null = null
+  while (onsets.length < 40) {
+    onsets.push(cursor)
+    const roll = rand()
+    const seconds = roll < 0.06 ? 0.42 : roll < 0.12 ? 1.35 : 0.68 + rand() * 0.28
+    if (previous !== null) {
+      labels.push(labelBeat(((cursor - previous) / fs) * 1000, rand))
+    }
+    previous = cursor
+    cursor += Math.round(seconds * fs)
+  }
+  labels.push('N') // the first beat has no RR history
+  return { onsets, labels }
+}
+
+/**
+ * R-peak detector: remove the slow baseline with a moving average, then pick
+ * local maxima of the residual above an adaptive threshold (a simplified
+ * Pan-Tompkins pass — plenty for a demo, and it works on real MIT-BIH strips).
+ */
+function detectPeaks(samples: number[], fs: number): number[] {
+  const window = Math.max(1, Math.round(fs * 0.12))
+  const energy: number[] = []
+  const queue: number[] = []
+  let running = 0
+  for (let i = 0; i < samples.length; i++) {
+    queue.push(samples[i])
+    running += samples[i]
+    if (queue.length > window) running -= queue.shift() ?? 0
+    energy.push(Math.abs(samples[i] - running / queue.length))
+  }
+
+  const sorted = [...energy].sort((a, b) => a - b)
+  const p98 = sorted[Math.floor(sorted.length * 0.98)] ?? 0
+  const mean = energy.reduce((acc, value) => acc + value, 0) / Math.max(1, energy.length)
+  const threshold = Math.max(mean * 3.5, p98 * 0.55)
+  const minGap = Math.round(fs * 0.25) // refractory period
+
+  const peaks: number[] = []
+  let last = -minGap
+  for (let i = 1; i < energy.length - 1; i++) {
+    if (
+      energy[i] >= threshold &&
+      energy[i] >= energy[i - 1] &&
+      energy[i] > energy[i + 1] &&
+      i - last >= minGap
+    ) {
+      peaks.push(i)
+      last = i
+    }
+  }
+  return peaks
+}
+
+/** Last-resort fixed grid when the detector finds nothing usable. */
+function gridPeaks(samples: number[], fs: number): number[] {
+  const step = Math.round(fs * 0.86)
+  const peaks: number[] = []
+  for (let i = Math.round(fs * 0.34); i < samples.length; i += step) peaks.push(i)
+  return peaks
+}
+
+function labelBeat(rrMs: number | null, rand: () => number): BeatLabel {
+  // Simplified rhythm logic: RR windows stand in for the AAMI classes
+  // (N normal, S supraventricular, V ventricular, F fusion, Q unclassifiable).
+  if (rrMs === null) return 'N'
   if (rrMs < 450) return 'V'
   if (rrMs < 520) return rand() < 0.6 ? 'S' : 'N'
   if (rrMs > 1250) return rand() < 0.5 ? 'Q' : 'N'
   if (rrMs > 1050 && rand() < 0.3) return 'S'
-  void fs
   return 'N'
 }
 
 /**
- * Generate a dummy ECG result: beat detection + classification placeholders,
- * flagged beats highlighted for the chart.
+ * Generate a dummy ECG result: real peak detection when the upload is a
+ * parseable signal, otherwise a synthetic strip — then beat classification
+ * placeholders with flagged beats marked for the chart.
  */
 export async function runMockECG(file: File, parsed?: number[]): Promise<ECGMockResult> {
   const started = performance.now()
   const fs = 360 // MIT-BIH sampling rate
-  const rand = mulberry32(hashBytes(new Uint8Array(0)) ^ file.size)
+  const rand = mulberry32(0x5eed ^ file.size ^ file.name.length)
 
-  let samples = parsed && parsed.length >= 100 ? parsed : []
-  if (samples.length < 100) {
-    // Fall back to a synthetic 10-second strip so the demo always works.
-    samples = syntheticTrace(rand, 12, fs)
+  let samples: number[]
+  let peaks: number[]
+
+  if (parsed && parsed.length >= 1000) {
+    // Real signal: detect the beats from the data itself.
+    samples = parsed
+    peaks = detectPeaks(samples, fs)
+    if (peaks.length < 3) peaks = gridPeaks(samples, fs)
+  } else {
+    // No usable signal: synthesise a strip whose beat positions we know.
+    const plan = planBeats(rand, fs)
+    peaks = plan.onsets.map((onset) => onset + Math.round(0.34 * fs))
+    const total = plan.onsets[plan.onsets.length - 1] + Math.round(fs * 0.9)
+    samples = new Array<number>(total).fill(0)
+    plan.onsets.forEach((onset, index) => {
+      const wave = beatWaveform(rand, fs, plan.labels[index] === 'V')
+      for (let j = 0; j < wave.length && onset + j < total; j++) {
+        samples[onset + j] += wave[j]
+      }
+    })
   }
 
-  // --- crude Pan-Tompkins style detection on the RR intervals -------------
-  const beatLength = Math.round(fs * 0.86)
-  const totalBeats = Math.max(1, Math.floor(samples.length / beatLength))
+  peaks = peaks.slice(0, 600)
+
   const counts: Record<BeatLabel, number> = { N: 0, S: 0, V: 0, F: 0, Q: 0 }
   const flagged: BeatFlag[] = []
   const plotPoints: ECGMockResult['plot_points'] = []
-  let previousOnset = 0
 
-  for (let beat = 0; beat < totalBeats; beat++) {
-    const onset = beat * beatLength
-    const rrMs = beat === 0 ? null : ((onset - previousOnset) / fs) * 1000
-    previousOnset = onset
-    const label = rrMs === null ? 'N' : labelBeat(rrMs, rand, fs)
+  for (let index = 0; index < peaks.length; index++) {
+    const onset = peaks[index]
+    const next = peaks[index + 1]
+    const rrMs = next === undefined ? null : ((next - onset) / fs) * 1000
+    const label = labelBeat(rrMs, rand)
     counts[label] += 1
 
-    const isFlagged = label !== 'N'
-    if (isFlagged) {
+    const tMs = Math.round((onset / fs) * 1000)
+    plotPoints.push({ t_ms: tMs, v: samples[onset] ?? 0, label })
+
+    if (label !== 'N') {
       // Confidence faked from the RR deviation — deterministic per file.
-      const deviation = rrMs === null ? 0 : Math.abs(rrMs - 850) / 850
+      const deviation = rrMs === null ? 0 : Math.abs(rrMs - 830) / 830
       flagged.push({
-        index: beat,
+        index,
         label,
-        start_ms: Math.round((onset / fs) * 1000),
+        start_ms: tMs,
         rr_ms: rrMs === null ? null : Math.round(rrMs),
         confidence: clamp(0.62 + deviation * 0.35, 0.5, 0.98),
       })
     }
-    plotPoints.push({
-      t_ms: Math.round((onset / fs) * 1000),
-      v: 0, // position on the strip, filled below from the actual sample
-      label,
-    })
   }
 
-  // Resolve marker heights from the real trace at each beat onset.
-  for (const point of plotPoints) {
-    const index = Math.min(samples.length - 1, Math.round((point.t_ms / 1000) * fs))
-    point.v = samples[index] ?? 0
-  }
-
-  // Downsample to ~2000 points for a responsive chart.
-  const stride = Math.max(1, Math.floor(samples.length / 2000))
+  // Downsample for the chart, keeping both extremes of every bucket so the
+  // QRS spikes survive (plain stride sampling would clip them away).
+  const bucket = Math.max(1, Math.floor(samples.length / 1500))
   const display: number[] = []
-  for (let i = 0; i < samples.length; i += stride) {
-    display.push(Number(samples[i].toFixed(4)))
+  for (let start = 0; start < samples.length; start += bucket) {
+    let low = Infinity
+    let high = -Infinity
+    const end = Math.min(start + bucket, samples.length)
+    for (let i = start; i < end; i++) {
+      const value = samples[i]
+      if (value < low) low = value
+      if (value > high) high = value
+    }
+    display.push(Number(low.toFixed(4)), Number(high.toFixed(4)))
   }
 
   return {
@@ -335,7 +419,7 @@ export async function runMockECG(file: File, parsed?: number[]): Promise<ECGMock
     duration_ms: Math.round((samples.length / fs) * 1000),
     samples: display,
     counts,
-    total_beats: totalBeats,
+    total_beats: peaks.length,
     flagged,
     flagged_total: flagged.length,
     plot_points: plotPoints,
