@@ -145,7 +145,7 @@ async def test_list_paginates(client, accounts):
 async def test_list_filters_by_sex_and_active_flag(client, accounts):
     await create(client, accounts, full_name="Female One", sex="female")
     await create(client, accounts, full_name="Male One", sex="male")
-    deleted = await create(client, accounts, full_name="Inactive One")
+    deleted = await create(client, accounts, full_name="Inactive One", sex="unknown")
     await client.delete(
         f"{PATIENTS}/{deleted['patient_id']}", headers=bearer(accounts.worker.token)
     )

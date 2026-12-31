@@ -154,6 +154,8 @@ async def register(
             detail="An account with that email already exists",
         ) from exc
     document.id = result.inserted_id  # back-fill the generated _id
+    # Re-read so the response carries the stored millisecond precision.
+    document = UserDoc.model_validate(await database.users.find_one({"_id": document.id}))
 
     await audit_from_request(
         request,

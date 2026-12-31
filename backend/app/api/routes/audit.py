@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.schemas import AuditOut
 from app.core.deps import require_admin
@@ -32,7 +32,8 @@ async def get_audit_logs(
     """Newest-first, filterable view of who did what, when and with what result."""
     if actor_id is not None and not ObjectId.is_valid(actor_id):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            # 422: starlette deprecated its HTTP_422_* alias
+            status_code=422,
             detail="actor_id must be a 24-character hex id",
         )
 

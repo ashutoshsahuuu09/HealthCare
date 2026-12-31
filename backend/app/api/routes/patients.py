@@ -96,6 +96,10 @@ async def create_patient(
             candidate = generate_patient_id()  # astronomically unlikely: retry
             continue
         document.id = result.inserted_id  # back-fill the generated _id
+        # Re-read: Mongo stores millisecond precision, so the in-memory
+        # document's microsecond timestamps would not round-trip.
+        stored = await database.patients.find_one({"_id": document.id})
+        document = PatientDoc.model_validate(stored)
         break
     else:  # pragma: no cover - collision storm protection
         raise HTTPException(
@@ -172,7 +176,8 @@ async def update_patient(
     changes = payload.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            # 422: starlette deprecated its HTTP_422_* alias
+            status_code=422,
             detail="No fields to update",
         )
     # `model_dump` keeps enum members; Mongo wants their plain values.

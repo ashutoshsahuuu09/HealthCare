@@ -79,7 +79,8 @@ async def update_user(
     changes = payload.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            # 422: starlette deprecated its HTTP_422_* alias
+            status_code=422,
             detail="No fields to update",
         )
     # `model_dump` keeps enum members; Mongo wants their plain values.
