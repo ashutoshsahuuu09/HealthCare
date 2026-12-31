@@ -9,14 +9,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { auditApi, patientsApi } from '../api/endpoints'
+import { auditApi, patientsApi, type AuditLog } from '../api/endpoints'
 import { errorMessage } from '../api/client'
 import { DisclaimerBanner } from '../components/DisclaimerBanner'
 import { Badge, EmptyState, ErrorStrip, Spinner } from '../components/Ui'
 import { useAuth } from '../store/auth'
 import { useScreenings } from '../store/screenings'
 import { drGradeLabel } from '../lib/mockPredict'
-import type { AuditLog, Patient } from '../types'
+import type { Patient } from '../types'
 
 const GRADE_COLORS = ['#16a34a', '#65a30d', '#eab308', '#f97316', '#dc2626']
 
@@ -142,9 +142,11 @@ export function DashboardPage() {
                   <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                   <Tooltip
                     cursor={{ fill: 'rgba(15,23,42,0.06)' }}
-                    formatter={(value: number | string, _name, payload) => [
-                      `${value} screening${Number(value) === 1 ? '' : 's'}`,
-                      `Grade ${payload.payload.grade} · ${drGradeLabel(payload.payload.grade as 0)}`,
+                    formatter={(value, _name, payload) => [
+                      `${value ?? 0} screening${Number(value) === 1 ? '' : 's'}`,
+                      `Grade ${payload?.payload?.grade} · ${drGradeLabel(
+                        (payload?.payload?.grade ?? 0) as 0,
+                      )}`,
                     ]}
                   />
                   <Bar dataKey="count" radius={[4, 4, 0, 0]}>
