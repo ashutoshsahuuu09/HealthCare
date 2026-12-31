@@ -66,6 +66,32 @@ class UserCreate(BaseModel):
         return value.strip().lower()
 
 
+class SignupRequest(BaseModel):
+    """Public self-registration body (POST /auth/register).
+
+    Deliberately has **no** `role`/`is_active` field: a signup always creates
+    an active `health_worker`. `extra="forbid"` turns an attempt to smuggle
+    `"role": "admin"` into a 422 instead of silently dropping it, and
+    administrators create privileged accounts through POST /users instead.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72)
+    full_name: str = Field(min_length=2, max_length=120)
+
+    @field_validator("full_name")
+    @classmethod
+    def _clean_full_name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("email")
+    @classmethod
+    def _normalise_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
 class UserUpdate(BaseModel):
     """Partial update; all fields optional (at least one must be present)."""
 

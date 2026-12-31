@@ -1,20 +1,20 @@
-"""Authentication: login, account creation (admin only), current user."""
+"""Authentication: login, public signup, current user."""
 from __future__ import annotations
 
 import logging
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pymongo.errors import DuplicateKeyError
 
-from app.api.schemas import LoginRequest, TokenResponse, UserCreate, UserOut
+from app.api.schemas import LoginRequest, SignupRequest, TokenResponse, UserOut
 from app.core.config import settings
-from app.core.deps import ACCOUNT_DISABLED, get_current_user, require_admin
+from app.core.deps import ACCOUNT_DISABLED, get_current_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.mongo import get_database
 from app.models.audit import AuditStatus, ResourceType
 from app.models.common import utcnow
-from app.models.user import UserDoc
+from app.models.user import UserDoc, UserRole
+from app.services.accounts import insert_user
 from app.services.audit import audit_from_request
 
 logger = logging.getLogger(__name__)
@@ -132,42 +132,47 @@ async def login(
     "/register",
     response_model=UserOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Create an account (admin only)",
+    summary="Sign up for a new account (public)",
 )
 async def register(
-    payload: UserCreate,
+    payload: SignupRequest,
     request: Request,
-    admin: UserDoc = Depends(require_admin),
     database=Depends(get_database),
 ) -> UserOut:
-    """Admin-only account creation. Duplicate emails -> 409."""
-    document = UserDoc(
-        email=payload.email,
-        full_name=payload.full_name,
-        password_hash=hash_password(payload.password),
-        role=payload.role,
-        is_active=payload.is_active,
+    """Public self-registration — **no token required**.
+
+    Always creates an active `health_worker`: the request schema has no
+    `role` field and rejects unknown keys, so a privilege-escalation attempt
+    (`"role": "admin"`) fails with 422. Accounts with other roles are created
+    by an administrator through `POST /users`.
+
+    * duplicate email -> 409
+    * the account is written to `audit_logs` as a self-signup
+    """
+    document = await insert_user(
+        database,
+        UserDoc(
+            email=payload.email,
+            full_name=payload.full_name,
+            password_hash=hash_password(payload.password),
+            role=UserRole.HEALTH_WORKER,
+            is_active=True,
+        ),
     )
-    try:
-        result = await database.users.insert_one(document.to_mongo())
-    except DuplicateKeyError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with that email already exists",
-        ) from exc
-    document.id = result.inserted_id  # back-fill the generated _id
-    # Re-read so the response carries the stored millisecond precision.
-    document = UserDoc.model_validate(await database.users.find_one({"_id": document.id}))
 
     await audit_from_request(
         request,
         database,
-        actor_id=admin.id,
-        actor_email=admin.email,
+        actor_id=document.id,
+        actor_email=document.email,
         action="user.create",
         resource_type=ResourceType.USER,
         resource_id=str(document.id),
-        detail={"email": document.email, "role": str(document.role)},
+        detail={
+            "email": document.email,
+            "role": str(document.role),
+            "self_signup": True,
+        },
     )
     return UserOut.model_validate(document.to_api())
 

@@ -7,13 +7,14 @@ import re
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from app.api.schemas import UserOut, UserUpdate
+from app.api.schemas import UserCreate, UserOut, UserUpdate
 from app.core.deps import require_admin
 from app.core.security import hash_password
 from app.db.mongo import get_database
 from app.models.audit import ResourceType
 from app.models.common import utcnow
 from app.models.user import UserDoc, UserRole
+from app.services.accounts import insert_user
 from app.services.audit import audit_from_request
 from app.utils.pagination import Page, PageParams
 
@@ -54,6 +55,47 @@ async def list_users(
     raw = await cursor.to_list(length=params.size)
     items = [UserOut.model_validate(UserDoc.model_validate(doc).to_api()) for doc in raw]
     return Page.build(items, total, params)
+
+
+@router.post(
+    "",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an account with any role (admin)",
+)
+async def create_user(
+    payload: UserCreate,
+    request: Request,
+    admin: UserDoc = Depends(require_admin),
+    database=Depends(get_database),
+) -> UserOut:
+    """Admin-only account creation.
+
+    The public `POST /auth/register` signup can only ever make a
+    `health_worker`; this is the only way to create an `admin` (or a
+    deactivated account) from the API.
+    """
+    document = await insert_user(
+        database,
+        UserDoc(
+            email=payload.email,
+            full_name=payload.full_name,
+            password_hash=hash_password(payload.password),
+            role=payload.role,
+            is_active=payload.is_active,
+        ),
+    )
+    await audit_from_request(
+        request,
+        database,
+        actor_id=admin.id,
+        actor_email=admin.email,
+        action="user.create",
+        resource_type=ResourceType.USER,
+        resource_id=str(document.id),
+        detail={"email": document.email, "role": str(document.role)},
+    )
+    return UserOut.model_validate(document.to_api())
 
 
 @router.patch("/{user_id}", response_model=UserOut, summary="Update an account (admin)")
