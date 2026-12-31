@@ -183,6 +183,54 @@ async def test_role_checks_use_the_database_not_the_token(client, accounts, db):
     )
 
 
+async def test_admin_can_search_and_filter_users(client, accounts):
+    created = await client.post(
+        f"{API_PREFIX}/auth/register",
+        json={
+            "email": "searchable@example.com",
+            "password": "StrongPass123",
+            "full_name": "Searchable Person",
+            "role": "health_worker",
+        },
+        headers=bearer(accounts.admin.token),
+    )
+    assert created.status_code == 201, created.text
+    await client.patch(
+        f"{USERS}/{created.json()['id']}",
+        json={"is_active": False},
+        headers=bearer(accounts.admin.token),
+    )
+
+    by_email = (
+        await client.get(f"{USERS}?q=searchable", headers=bearer(accounts.admin.token))
+    ).json()
+    assert by_email["total"] == 1
+    assert by_email["items"][0]["email"] == "searchable@example.com"
+
+    by_name = (
+        await client.get(f"{USERS}?q=Searchable", headers=bearer(accounts.admin.token))
+    ).json()
+    assert by_name["total"] == 1
+
+    by_role = (
+        await client.get(
+            f"{USERS}?role=health_worker", headers=bearer(accounts.admin.token)
+        )
+    ).json()
+    assert by_role["total"] == 2  # fixture worker + the new one
+
+    inactive = (
+        await client.get(f"{USERS}?is_active=false", headers=bearer(accounts.admin.token))
+    ).json()
+    assert inactive["total"] == 1
+    assert inactive["items"][0]["email"] == "searchable@example.com"
+
+    no_match = (
+        await client.get(f"{USERS}?q=nobody-here", headers=bearer(accounts.admin.token))
+    ).json()
+    assert no_match["total"] == 0
+
+
 async def test_deactivating_a_user_revokes_their_session(client, accounts, db):
     worker_token = accounts.worker.token
     assert (

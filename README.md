@@ -14,7 +14,7 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.4-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-7.0-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-63%20passed-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-125%20passed-brightgreen)](#testing)
 
 A web application with two screening modules:
 
@@ -243,13 +243,14 @@ sequenceDiagram
 │   ├── pytest.ini
 │   ├── app/
 │   │   ├── main.py               # lifespan: secrets → connect → validators → indexes
-│   │   ├── core/config.py        # pydantic-settings (all secrets from env)
+│   │   ├── core/                 # config.py · security.py (bcrypt+JWT) · deps.py (roles)
 │   │   ├── db/                   # mongo.py · validation.py · indexes.py · gridfs.py
 │   │   ├── models/               # UserDoc · PatientDoc · ScreeningDoc · AuditDoc
-│   │   ├── api/                  # router + routes/
+│   │   ├── api/                  # router · schemas.py · routes/ (auth·users·patients·audit)
 │   │   ├── services/             # audit.py (+ inference/report in later phases)
-│   │   └── utils/                # upload validation · pagination
-│   └── tests/                    # 63 tests (unit + live-Mongo integration)
+│   │   └── utils/                # upload validation · pagination · text cleaning
+│   ├── scripts/seed.py           # idempotent demo accounts + sample patients
+│   └── tests/                    # 125 tests (unit + live-Mongo integration)
 │
 ├── ml/                           # training workspace (phase 4)
 │   ├── dr/                       # APTOS 2019 prepare/train/evaluate
@@ -325,6 +326,27 @@ python -m venv .venv
 
 Requires a MongoDB reachable at `MONGO_URI` (any local/remote instance works).
 
+### 4. Seed demo accounts and patients
+
+```powershell
+cd backend
+.venv\Scripts\python.exe -m scripts.seed
+```
+
+The script is **idempotent** (re-running changes nothing) and bootstraps a fresh
+database: schema validators, indexes, then:
+
+| Account | Email | Password | Role |
+|---|---|---|---|
+| Administrator | `admin@screening.example.com` | `Admin@12345` | `admin` |
+| Health worker | `worker@screening.example.com` | `Worker@12345` | `health_worker` |
+
+plus three **synthetic** patient records (`PAT-DEMO001` … `PAT-DEMO003`).
+Override the credentials with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`,
+`SEED_WORKER_EMAIL`, `SEED_WORKER_PASSWORD` — **change them before any real
+deployment.** (`example.com` is reserved for documentation, so no real mailbox
+can ever receive mail at these addresses.)
+
 ---
 
 ## Environment variables
@@ -338,37 +360,47 @@ Requires a MongoDB reachable at `MONGO_URI` (any local/remote instance works).
 | `MONGO_URI` | `mongodb://localhost:27017` | backend connection string |
 | `JWT_SECRET` | dev placeholder | token signing key — **must** change in production |
 | `JWT_ALGORITHM` / `JWT_EXPIRE_MINUTES` | `HS256` / `480` | token parameters |
+| `BCRYPT_ROUNDS` | `12` | bcrypt work factor (~0.4 s/hash); tests force `4` |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | comma-separated allowed origins |
 | `MAX_IMAGE_MB` / `MAX_ECG_MB` | `5` / `20` | upload size limits |
 | `INSTALL_ML` | `false` | bake PyTorch into the backend image |
 | `TEST_MONGO_URI` | — | optional override used only by the test suite |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | demo values | accounts created by `python -m scripts.seed` |
+| `SEED_WORKER_EMAIL` / `SEED_WORKER_PASSWORD` | demo values | accounts created by `python -m scripts.seed` |
 | `VALIDATION_SCHEMA_DIR` | auto | where the `$jsonSchema` JSON files live |
 
 ---
 
 ## API
 
-Implemented so far:
+Implemented so far (phase 2 — everything below is live and covered by tests):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/` | — | service metadata + disclaimer |
 | `GET` | `/api/v1/health` | — | liveness/readiness; `503` when MongoDB is down |
 | `GET` | `/docs` | — | interactive OpenAPI UI |
+| `POST` | `/api/v1/auth/login` | — | issue JWT (JSON body; failures audited) |
+| `POST` | `/api/v1/auth/register` | admin | create account → `409` on duplicate e-mail |
+| `GET` | `/api/v1/auth/me` | any | current user |
+| `GET` | `/api/v1/users` | admin | list accounts (`role`, `is_active`, `q` filters) |
+| `PATCH` | `/api/v1/users/{id}` | admin | update name/password/role/active (self-lockout guards) |
+| `POST` | `/api/v1/patients` | any | create record, auto code `PAT-XXXXXXXX` |
+| `GET` | `/api/v1/patients` | any | page + text search (`q`), `sex`, `is_active` |
+| `GET` | `/api/v1/patients/{code}` | any | detail (non-owners get `404`, never `403`) |
+| `PATCH` | `/api/v1/patients/{code}` | any | partial update |
+| `DELETE` | `/api/v1/patients/{code}` | any | **soft** delete (`is_active=false`) |
+| `GET` | `/api/v1/patients/{code}/screenings` | any | screening history (empty until phase 5) |
+| `GET` | `/api/v1/audit-logs` | admin | audit trail (`action`, `status`, `actor_id`, …) |
 
-Planned surface (phases 2–5):
+Planned surface (phases 3–5):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | admin | create account |
-| `POST` | `/api/v1/auth/login` | — | issue JWT |
-| `GET` | `/api/v1/auth/me` | any | current user |
-| `GET/POST/PATCH` | `/api/v1/patients` | any (role-scoped) | patient records + screening history |
 | `POST` | `/api/v1/screenings/dr` | any | upload image → grade + heatmap |
 | `POST` | `/api/v1/screenings/ecg` | any | upload signal → beat classes |
 | `GET` | `/api/v1/dashboard` | any | counts, per-grade breakdown, flagged cases |
 | `GET` | `/api/v1/reports/{id}` | any | downloadable PDF |
-| `GET` | `/api/v1/audit-logs` | admin | audit trail |
 
 ---
 
@@ -419,9 +451,11 @@ pytest -q                 # full suite (needs a reachable MongoDB)
 pytest -q -m "not integration"   # unit tests only
 ```
 
-- **63 tests**: upload validation, Pydantic models, health/OpenAPI endpoints,
-  plus live-MongoDB integration tests for schema validators, unique indexes and
-  GridFS round-trips.
+- **125 tests**: upload validation, Pydantic models, health/OpenAPI endpoints,
+  auth (login, token forgery/expiry, registration), role-based access control
+  on every route, patient CRUD + search + screening history, and audit-trail
+  assertions — plus live-MongoDB integration tests for schema validators,
+  unique indexes and GridFS round-trips.
 - The suite always uses a **dedicated test database** (`health_screening_test`)
   which is dropped after every test — your development data is never touched.
 - If MongoDB is unreachable, integration tests are **skipped with instructions**
@@ -434,8 +468,8 @@ pytest -q -m "not integration"   # unit tests only
 | # | Phase | Status |
 |---|---|---|
 | 1 | Database & API design (validators, indexes, GridFS, models, test harness) | ✅ **Complete** |
-| 2 | Login & patient records (JWT, roles, access control, audit logging) | ⏳ Next |
-| 3 | Frontend with dummy predictions (React + TypeScript) | ⏳ Planned |
+| 2 | Login & patient records (JWT, roles, access control, audit logging) | ✅ **Complete** |
+| 3 | Frontend with dummy predictions (React + TypeScript) | ⏳ Next |
 | 4 | Model training (APTOS DR + MIT-BIH, patient-wise split) | ⏳ Planned |
 | 5 | Model integration, Grad-CAM, beat charts, PDF reports | ⏳ Planned |
 | 6 | Testing, hardening & deployment | ⏳ Planned |

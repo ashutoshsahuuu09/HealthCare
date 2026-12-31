@@ -103,7 +103,9 @@ async def login(
 
     document = UserDoc.model_validate(user)
     token = create_access_token(user_id=str(document.id), role=str(document.role))
-    login_time = utcnow()
+    # Mongo stores milliseconds; round so the response matches a later read.
+    now = utcnow()
+    login_time = now.replace(microsecond=(now.microsecond // 1000) * 1000)
     await database.users.update_one(
         {"_id": document.id},
         {"$set": {"last_login_at": login_time, "updated_at": login_time}},
