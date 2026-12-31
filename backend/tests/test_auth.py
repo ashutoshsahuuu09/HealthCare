@@ -152,26 +152,44 @@ async def test_me_rejects_token_of_deactivated_user(client, db, accounts):
     assert response.status_code == 403
 
 
-async def test_register_is_admin_only(client, db, accounts):
+async def test_signup_is_public_and_creates_a_health_worker(client):
+    """POST /auth/register needs no token and can never mint an admin."""
     payload = {
-        "email": "new-worker@example.com",
+        "email": "selfserve@example.com",
         "password": "StrongPass123",
-        "full_name": "New Worker",
-        "role": "health_worker",
+        "full_name": "Self Serve",
     }
-    as_worker = await client.post(
-        f"{AUTH}/register", json=payload, headers=bearer(accounts.worker.token)
+    response = await client.post(f"{AUTH}/register", json=payload)  # anonymous
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["role"] == "health_worker"
+    assert body["is_active"] is True
+    assert "password_hash" not in body
+
+    # ...and the new account can sign in straight away.
+    login = await client.post(
+        f"{AUTH}/login", json={"email": payload["email"], "password": payload["password"]}
     )
-    assert as_worker.status_code == 403
-
-    anonymous = await client.post(f"{AUTH}/register", json=payload)
-    assert anonymous.status_code == 401
-
-    # ...and the account was not created by the denied attempts.
-    assert await db.users.find_one({"email": payload["email"]}) is None
+    assert login.status_code == 200, login.text
+    assert login.json()["user"]["role"] == "health_worker"
 
 
-async def test_register_creates_usable_account(client, accounts):
+async def test_signup_cannot_smuggle_a_role(client, db):
+    """`role` / `is_active` are not part of the signup schema -> 422, no account."""
+    payload = {
+        "email": "sneaky@example.com",
+        "password": "StrongPass123",
+        "full_name": "Sneaky Person",
+        "role": "admin",
+        "is_active": False,
+    }
+    response = await client.post(f"{AUTH}/register", json=payload)
+    assert response.status_code == 422, response.text
+    assert await db.users.find_one({"email": "sneaky@example.com"}) is None
+
+
+async def test_admin_can_create_accounts_with_any_role(client, accounts):
+    """POST /users is the only way to mint an admin."""
     payload = {
         "email": "second.admin@example.com",
         "password": "StrongPass123",
@@ -179,7 +197,7 @@ async def test_register_creates_usable_account(client, accounts):
         "role": "admin",
     }
     created = await client.post(
-        f"{AUTH}/register", json=payload, headers=bearer(accounts.admin.token)
+        f"{API_PREFIX}/users", json=payload, headers=bearer(accounts.admin.token)
     )
     assert created.status_code == 201, created.text
     assert created.json()["role"] == "admin"
@@ -189,6 +207,7 @@ async def test_register_creates_usable_account(client, accounts):
         f"{AUTH}/login", json={"email": payload["email"], "password": payload["password"]}
     )
     assert login.status_code == 200, login.text
+    assert login.json()["user"]["role"] == "admin"
 
 
 async def test_register_duplicate_email_is_409(client, accounts):
@@ -196,35 +215,28 @@ async def test_register_duplicate_email_is_409(client, accounts):
         "email": ADMIN_EMAIL,
         "password": "StrongPass123",
         "full_name": "Impostor",
-        "role": "admin",
     }
-    response = await client.post(
-        f"{AUTH}/register", json=payload, headers=bearer(accounts.admin.token)
-    )
+    response = await client.post(f"{AUTH}/register", json=payload)
     assert response.status_code == 409
 
 
-async def test_register_rejects_weak_password(client, accounts):
+async def test_register_rejects_weak_password(client):
     payload = {
         "email": "weak@example.com",
         "password": "short",
         "full_name": "Weak Password",
     }
-    response = await client.post(
-        f"{AUTH}/register", json=payload, headers=bearer(accounts.admin.token)
-    )
+    response = await client.post(f"{AUTH}/register", json=payload)
     assert response.status_code == 422
 
 
-async def test_register_rejects_reserved_domain(client, accounts):
+async def test_register_rejects_reserved_domain(client):
     payload = {
         "email": "someone@localhost.local",
         "password": "StrongPass123",
         "full_name": "Local User",
     }
-    response = await client.post(
-        f"{AUTH}/register", json=payload, headers=bearer(accounts.admin.token)
-    )
+    response = await client.post(f"{AUTH}/register", json=payload)
     assert response.status_code == 422
 
 
