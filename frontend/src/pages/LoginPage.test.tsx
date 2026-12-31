@@ -1,4 +1,4 @@
-import { AxiosError } from 'axios'
+import { AxiosError, AxiosHeaders } from 'axios'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -53,7 +53,7 @@ describe('LoginPage', () => {
       'ERR_BAD_REQUEST',
       undefined,
       undefined,
-      { status: 401, statusText: 'Unauthorized', headers: {}, config: { headers: {} }, data: { detail: 'Invalid credentials' } },
+      { status: 401, statusText: 'Unauthorized', headers: {}, config: { headers: new AxiosHeaders() }, data: { detail: 'Invalid credentials' } },
     )
     vi.mocked(authApi.login).mockRejectedValue(failure)
 
