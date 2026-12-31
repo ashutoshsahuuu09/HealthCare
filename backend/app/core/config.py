@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     jwt_secret: str = _DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
+    # bcrypt work factor: 12 in production (~0.4 s/hash), lowered by the test
+    # suite via BCRYPT_ROUNDS to keep pytest fast.
+    bcrypt_rounds: int = Field(default=12, ge=4, le=15)
 
     # ---------- http ----------
     cors_origins: str = "http://localhost:5173"

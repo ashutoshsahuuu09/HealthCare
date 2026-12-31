@@ -158,6 +158,23 @@ def verify_ecg_payload(data: bytes, *, ext: str) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# text normalisation shared by API schemas
+# --------------------------------------------------------------------------- #
+def clean_name(value: str) -> str:
+    """Trim + collapse whitespace in a personal name.
+
+    Names typed in ALL CAPS are a common data-entry artifact, so they are
+    title-cased; mixed-case input keeps its original casing ("McDonald").
+    """
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError("name must not be blank")
+    if cleaned.isupper() and len(cleaned) > 1:
+        cleaned = cleaned.title()
+    return cleaned
+
+
+# --------------------------------------------------------------------------- #
 # internals
 # --------------------------------------------------------------------------- #
 def _require_filename(filename: str) -> str:

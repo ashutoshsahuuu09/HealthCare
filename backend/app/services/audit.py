@@ -50,6 +50,45 @@ async def write_audit(
     return result.inserted_id
 
 
+async def audit_from_request(
+    request,
+    database,
+    *,
+    actor_id: ObjectId | str | None,
+    actor_email: str | None,
+    action: str,
+    resource_type: ResourceType | str,
+    resource_id: str | ObjectId | None = None,
+    status: AuditStatus | str = AuditStatus.SUCCESS,
+    detail: dict[str, Any] | None = None,
+) -> ObjectId | None:
+    """Audit helper for route handlers: pulls IP + user agent off the request.
+
+    Never raises - a broken audit write must not fail the business request
+    (the entry itself is already best-effort inside :func:`write_audit`).
+    """
+    ip: str | None = None
+    user_agent: str | None = None
+    if request is not None:
+        if getattr(request, "client", None) is not None:
+            ip = str(request.client.host or "")[:64] or None
+        header = request.headers.get("user-agent")
+        if header:
+            user_agent = header[:256]
+    return await write_audit(
+        database,
+        actor_id=actor_id,
+        actor_email=(actor_email or "anonymous")[:254],
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        status=status,
+        detail=detail,
+        ip=ip,
+        user_agent=user_agent,
+    )
+
+
 async def list_audit_logs(
     database,
     *,

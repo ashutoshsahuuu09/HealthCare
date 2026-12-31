@@ -6,6 +6,7 @@ module is imported, because `app.core.config.settings` is read at import time.
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 # Always use a dedicated test database so a local `pytest` can never touch
 # development/production data.
@@ -14,6 +15,8 @@ if "TEST_MONGO_URI" in os.environ:
     os.environ["MONGO_URI"] = os.environ["TEST_MONGO_URI"]
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("JWT_SECRET", "test-secret-value-not-for-production")
+# bcrypt is deliberately slow in production; the suite does not need to be.
+os.environ.setdefault("BCRYPT_ROUNDS", "4")
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -71,3 +74,82 @@ async def db():
     yield database
 
     await get_client().drop_database(settings.mongo_db_name)
+
+
+# --------------------------------------------------------------------------- #
+# phase 2 helpers: seeded accounts + live bearer tokens
+# --------------------------------------------------------------------------- #
+API_PREFIX = settings.api_prefix
+
+# NOTE: `.test`/`.local` domains are rejected by email-validator (special-use),
+# so demo addresses use the reserved `example.com` domain instead.
+ADMIN_EMAIL = "admin@screening.example.com"
+ADMIN_PASSWORD = "AdminPass123!"
+WORKER_EMAIL = "worker@screening.example.com"
+WORKER_PASSWORD = "WorkerPass123!"
+
+
+async def insert_user(
+    database,
+    *,
+    email: str,
+    password: str,
+    role: str,
+    full_name: str = "Test User",
+):
+    """Insert an account directly, bypassing the admin-only register route."""
+    from app.core.security import hash_password  # noqa: PLC0415 - after env setup
+    from app.models.user import UserDoc  # noqa: PLC0415
+
+    document = UserDoc(
+        email=email,
+        full_name=full_name,
+        password_hash=hash_password(password),
+        role=role,
+    )
+    await database.users.insert_one(document.to_mongo())
+    return document
+
+
+def bearer(token: str) -> dict[str, str]:
+    """Authorization header helper for the test suite."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest_asyncio.fixture
+async def accounts(client, db):
+    """Seeded admin + health worker, each with a freshly issued JWT."""
+    admin = await insert_user(
+        db,
+        email=ADMIN_EMAIL,
+        password=ADMIN_PASSWORD,
+        role="admin",
+        full_name="Admin User",
+    )
+    worker = await insert_user(
+        db,
+        email=WORKER_EMAIL,
+        password=WORKER_PASSWORD,
+        role="health_worker",
+        full_name="Health Worker",
+    )
+
+    async def _token(email: str, password: str) -> str:
+        response = await client.post(
+            f"{API_PREFIX}/auth/login",
+            json={"email": email, "password": password},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["access_token"]
+
+    admin_token = await _token(ADMIN_EMAIL, ADMIN_PASSWORD)
+    worker_token = await _token(WORKER_EMAIL, WORKER_PASSWORD)
+
+    return SimpleNamespace(
+        admin=SimpleNamespace(
+            user=admin, email=ADMIN_EMAIL, password=ADMIN_PASSWORD, token=admin_token
+        ),
+        worker=SimpleNamespace(
+            user=worker, email=WORKER_EMAIL, password=WORKER_PASSWORD, token=worker_token
+        ),
+    )

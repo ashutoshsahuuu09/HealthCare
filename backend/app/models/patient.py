@@ -16,6 +16,19 @@ class Sex(str, Enum):
     UNKNOWN = "unknown"
 
 
+def validate_date_of_birth(value: date) -> date:
+    """Shared DOB rule used by both the DB document and the API schemas.
+
+    Rejects future dates and implausible ages (> 130 years).
+    """
+    today = utcnow().date()
+    if value > today:
+        raise ValueError("date_of_birth cannot be in the future")
+    if value.year < today.year - 130:
+        raise ValueError("date_of_birth is implausibly far in the past")
+    return value
+
+
 class PatientDoc(MongoBase):
     """Document for the `patients` collection.
 
@@ -58,8 +71,7 @@ class PatientDoc(MongoBase):
     @field_validator("date_of_birth")
     @classmethod
     def _date_of_birth_not_in_future(cls, value: datetime) -> datetime:
-        if value.date() > utcnow().date():
-            raise ValueError("date_of_birth cannot be in the future")
+        validate_date_of_birth(value.date())  # shared rule (see module docstring)
         return value
 
     @field_serializer("date_of_birth", when_used="json")
