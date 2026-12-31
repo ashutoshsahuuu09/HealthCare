@@ -1,6 +1,8 @@
-# --- secrets / local config (incl. the .env.example template) ---
+# --- secrets / local config ---
 .env
 .env.*
+# ...except the placeholder template, which contains no secrets
+!.env.example
 
 # --- python ---
 __pycache__/

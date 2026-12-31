@@ -229,7 +229,7 @@ sequenceDiagram
 ```
 .
 ├── docker-compose.yml            # mongo + backend (+ frontend in phase 3)
-├── .env.example                  # local template only — never pushed to GitHub
+├── .env.example                  # tracked placeholder template (real .env is ignored)
 ├── .gitignore
 │
 ├── mongo-init/validation/        # $jsonSchema validators (source of truth)
@@ -270,8 +270,14 @@ sequenceDiagram
 
 ### 1. Configure the environment
 
-`.env.example` is kept local-only (it is git-ignored). Create `.env` at the
-repository root:
+Copy the tracked template to a local `.env` and edit the values — the real file
+is git-ignored and never committed:
+
+```bash
+cp .env.example .env             # Windows: Copy-Item .env.example .env
+```
+
+Then adjust these values:
 
 ```dotenv
 ENVIRONMENT=development
@@ -386,7 +392,8 @@ Patient records created inside the application are **synthetic demo data**.
 ## Security & compliance
 
 - **Secrets** — every credential comes from the environment (pydantic-settings);
-  `.env` and `.env.*` are git-ignored. Production start-up refuses placeholder values.
+  `.env` and every `.env.*` file except the placeholder template are
+  git-ignored. Production start-up refuses placeholder values.
 - **Authentication** — bcrypt password hashes, short-lived HS256 JWTs.
 - **Authorisation** — `admin` (accounts, audit trail, all records) vs
   `health_worker` (own patients/screenings); enforced server-side in FastAPI
