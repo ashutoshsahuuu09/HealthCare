@@ -37,7 +37,7 @@ async def list_users(
     """Newest-first page of accounts, optionally filtered."""
     query: dict = {}
     if role is not None:
-        query["role"] = str(role)
+        query["role"] = role.value
     if is_active is not None:
         query["is_active"] = is_active
     if q:
@@ -82,6 +82,9 @@ async def update_user(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="No fields to update",
         )
+    # `model_dump` keeps enum members; Mongo wants their plain values.
+    if isinstance(changes.get("role"), UserRole):
+        changes["role"] = changes["role"].value
 
     is_self = target["_id"] == admin.id
     if is_self and ("role" in changes or "is_active" in changes):
@@ -93,7 +96,7 @@ async def update_user(
     if changes.get("password"):
         update["password_hash"] = hash_password(changes["password"])
     if changes.get("role") is not None:
-        update["role"] = str(changes["role"])
+        update["role"] = changes["role"]
     if changes.get("is_active") is not None:
         update["is_active"] = bool(changes["is_active"])
 

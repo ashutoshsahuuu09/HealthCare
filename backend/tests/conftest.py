@@ -107,7 +107,8 @@ async def insert_user(
         password_hash=hash_password(password),
         role=role,
     )
-    await database.users.insert_one(document.to_mongo())
+    result = await database.users.insert_one(document.to_mongo())
+    document.id = result.inserted_id  # back-fill the generated _id
     return document
 
 

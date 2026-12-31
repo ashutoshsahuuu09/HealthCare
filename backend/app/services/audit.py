@@ -7,6 +7,7 @@ where, and did it succeed.
 from __future__ import annotations
 
 import logging
+from enum import Enum
 from typing import Any
 
 from bson import ObjectId
@@ -15,6 +16,11 @@ from app.models.audit import AuditDoc, AuditStatus, ResourceType
 from app.utils.pagination import PageParams
 
 logger = logging.getLogger(__name__)
+
+
+def _enum_value(value: Enum | str) -> str:
+    """Plain value of an enum (str() on a (str, Enum) yields 'Class.MEMBER')."""
+    return value.value if isinstance(value, Enum) else str(value)
 
 
 async def write_audit(
@@ -104,11 +110,11 @@ async def list_audit_logs(
     if actor_id is not None:
         query["actor_id"] = actor_id if isinstance(actor_id, ObjectId) else ObjectId(actor_id)
     if resource_type is not None:
-        query["resource_type"] = str(resource_type)
+        query["resource_type"] = _enum_value(resource_type)
     if action is not None:
         query["action"] = action
     if status is not None:
-        query["status"] = str(status)
+        query["status"] = _enum_value(status)
 
     total = await database.audit_logs.count_documents(query)
     cursor = (

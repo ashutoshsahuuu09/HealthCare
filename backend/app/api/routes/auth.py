@@ -103,10 +103,12 @@ async def login(
 
     document = UserDoc.model_validate(user)
     token = create_access_token(user_id=str(document.id), role=str(document.role))
+    login_time = utcnow()
     await database.users.update_one(
         {"_id": document.id},
-        {"$set": {"last_login_at": utcnow(), "updated_at": utcnow()}},
+        {"$set": {"last_login_at": login_time, "updated_at": login_time}},
     )
+    document.last_login_at = login_time  # reflect the write in the response
     await audit_from_request(
         request,
         database,
@@ -145,12 +147,13 @@ async def register(
         is_active=payload.is_active,
     )
     try:
-        await database.users.insert_one(document.to_mongo())
+        result = await database.users.insert_one(document.to_mongo())
     except DuplicateKeyError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with that email already exists",
         ) from exc
+    document.id = result.inserted_id  # back-fill the generated _id
 
     await audit_from_request(
         request,

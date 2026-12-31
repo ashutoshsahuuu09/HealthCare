@@ -67,7 +67,7 @@ def create_access_token(
     lifetime = expires_minutes if expires_minutes is not None else settings.jwt_expire_minutes
     payload: dict[str, Any] = {
         "sub": str(user_id),
-        "role": str(role),
+        "role": role.value if hasattr(role, "value") else str(role),
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=lifetime),

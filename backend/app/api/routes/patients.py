@@ -85,7 +85,7 @@ async def create_patient(
             created_by=user.id,
         )
         try:
-            await database.patients.insert_one(document.to_mongo())
+            result = await database.patients.insert_one(document.to_mongo())
         except DuplicateKeyError as exc:
             if not auto_id:
                 # The client asked for a specific code that is already taken.
@@ -95,6 +95,7 @@ async def create_patient(
                 ) from exc
             candidate = generate_patient_id()  # astronomically unlikely: retry
             continue
+        document.id = result.inserted_id  # back-fill the generated _id
         break
     else:  # pragma: no cover - collision storm protection
         raise HTTPException(
@@ -131,7 +132,7 @@ async def list_patients(
         # Uses the `txt_patients_search` text index (name weighted 10x over code).
         query["$text"] = {"$search": q.strip()}
     if sex is not None:
-        query["sex"] = str(sex)
+        query["sex"] = sex.value
     if is_active is not None:
         query["is_active"] = is_active
 
@@ -174,9 +175,12 @@ async def update_patient(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="No fields to update",
         )
+    # `model_dump` keeps enum members; Mongo wants their plain values.
+    if isinstance(changes.get("sex"), Sex):
+        changes["sex"] = changes["sex"].value
 
     update: dict = {"updated_at": utcnow()}
-    update.update({key: value for key, value in changes.items()})
+    update.update(changes)
 
     await database.patients.update_one(
         {"_id": document.id}, {"$set": update}
