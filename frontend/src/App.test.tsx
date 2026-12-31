@@ -75,7 +75,12 @@ describe('routing guards', () => {
     renderApp()
 
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
-    expect(screen.getByText('Welcome back, Admin')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' && element.textContent === 'Welcome back, Admin.',
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByText('Demo Patient')).toBeInTheDocument()
     expect(screen.getByText('No retina screenings yet')).toBeInTheDocument()
     expect(screen.getByText('Sign out')).toBeInTheDocument()

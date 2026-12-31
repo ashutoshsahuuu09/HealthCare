@@ -53,7 +53,7 @@ describe('LoginPage', () => {
       'ERR_BAD_REQUEST',
       undefined,
       undefined,
-      { status: 401, statusText: 'Unauthorized', headers: {}, config: {}, data: { detail: 'Invalid credentials' } },
+      { status: 401, statusText: 'Unauthorized', headers: {}, config: { headers: {} }, data: { detail: 'Invalid credentials' } },
     )
     vi.mocked(authApi.login).mockRejectedValue(failure)
 

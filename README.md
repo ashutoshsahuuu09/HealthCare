@@ -9,12 +9,13 @@
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)]
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.4-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-7.0-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![Tests](https://img.shields.io/badge/tests-125%20passed-brightgreen)](#testing)
+[![Frontend](https://img.shields.io/badge/frontend-30%20passed-brightgreen)](#testing)
 
 A web application with two screening modules:
 
@@ -212,14 +213,14 @@ sequenceDiagram
 
 | Layer | Choice |
 |---|---|
-| Frontend | React 18 + TypeScript, Vite, React Router, Axios, Recharts, Zustand |
+| Frontend | React 19 + TypeScript, Vite, React Router, Axios, Recharts, Zustand |
 | Backend | FastAPI, Pydantic v2, Uvicorn |
 | Database | MongoDB 7 with **Motor** (async), **GridFS**, JSON Schema validation |
 | Auth | JWT (HS256) via `python-jose`, bcrypt password hashing |
 | ML | PyTorch / torchvision — EfficientNet-B4 (DR), 1-D CNN (ECG beats) |
 | Explainability | Grad-CAM++ implemented in pure torch |
 | Reports | ReportLab (pure Python, no system dependencies) |
-| Tests | pytest + pytest-asyncio + httpx (ASGI transport) |
+| Tests | pytest + pytest-asyncio + httpx (ASGI transport) · Vitest + Testing Library |
 | Infra | Docker Compose (`mongo`, `backend`, `frontend`) |
 
 ---
@@ -228,7 +229,7 @@ sequenceDiagram
 
 ```
 .
-├── docker-compose.yml            # mongo + backend (+ frontend in phase 3)
+├── docker-compose.yml            # mongo + backend + frontend
 ├── .env.example                  # tracked placeholder template (real .env is ignored)
 ├── .gitignore
 │
@@ -256,7 +257,20 @@ sequenceDiagram
 │   ├── dr/                       # APTOS 2019 prepare/train/evaluate
 │   └── ecg/                      # MIT-BIH patient-wise split + training
 │
-├── frontend/                     # React app (phase 3)
+├── frontend/                     # React 19 + TypeScript app (Vite)
+│   ├── package.json              # deps + `npm run dev|build|test|typecheck`
+│   ├── vite.config.ts            # dev server proxies /api → :8000
+│   ├── vitest.config.ts          # jsdom environment for component tests
+│   └── src/
+│       ├── main.tsx · App.tsx    # router, session guard, 401 → logout
+│       ├── api/                  # axios client (bearer token, error mapping) + endpoints
+│       ├── store/                # zustand: auth session, screening history
+│       ├── components/           # Layout · FileDropzone · EcgChart · PatientPicker · Ui
+│       ├── pages/                # login · dashboard · patients · dr · ecg · history · users
+│       ├── lib/                  # upload validation (magic bytes) · dummy prediction engine
+│       ├── types/                # mirrors of the Pydantic response schemas
+│       └── test/                 # vitest setup (30 tests alongside the pages/lib)
+│
 └── data/                         # public datasets — git-ignored
 ```
 
@@ -267,7 +281,7 @@ sequenceDiagram
 ### Prerequisites
 
 - **Docker + Docker Compose** (recommended), *or* Python 3.12+ and MongoDB 7
-- Node 20+ (from phase 3)
+- Node 20+ (for the frontend)
 
 ### 1. Configure the environment
 
@@ -347,6 +361,20 @@ Override the credentials with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`,
 deployment.** (`example.com` is reserved for documentation, so no real mailbox
 can ever receive mail at these addresses.)
 
+### 5. Run the frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev        # http://localhost:5173  →  proxies /api to :8000
+```
+
+Sign in with a seeded account (the login page offers one-click demo chips).
+In this phase every screening runs through the **dummy prediction engine** —
+the identical flows, results and charts that the real models will drive from
+phase 5. Other commands: `npm run typecheck`, `npm test`, `npm run build`
+(production bundle in `dist/`).
+
 ---
 
 ## Environment variables
@@ -373,7 +401,7 @@ can ever receive mail at these addresses.)
 
 ## API
 
-Implemented so far (phase 2 — everything below is live and covered by tests):
+Implemented so far (phases 1–2 — everything below is live and covered by tests):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -393,7 +421,7 @@ Implemented so far (phase 2 — everything below is live and covered by tests):
 | `GET` | `/api/v1/patients/{code}/screenings` | any | screening history (empty until phase 5) |
 | `GET` | `/api/v1/audit-logs` | admin | audit trail (`action`, `status`, `actor_id`, …) |
 
-Planned surface (phases 3–5):
+Planned surface (phases 4–5):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -443,6 +471,8 @@ Patient records created inside the application are **synthetic demo data**.
 
 ## Testing
 
+**Backend**
+
 ```bash
 cd backend
 pip install -r requirements-dev.txt
@@ -461,6 +491,21 @@ pytest -q -m "not integration"   # unit tests only
 - If MongoDB is unreachable, integration tests are **skipped with instructions**
   instead of failing.
 
+**Frontend**
+
+```bash
+cd frontend
+npm install
+npm test             # Vitest + Testing Library in jsdom
+npm run typecheck    # tsc --noEmit (also runs before every build)
+```
+
+- **30 tests**: upload validation (extension/size/MIME/magic-byte layers), the
+  dummy ECG engine (peak detection on a real signal, deterministic output,
+  counts that add up), the login page (demo chips, API errors, token storage)
+  and app-level routing (session guard, spinner while validating, 401 →
+  logout, 404 page).
+
 ---
 
 ## Roadmap
@@ -469,8 +514,8 @@ pytest -q -m "not integration"   # unit tests only
 |---|---|---|
 | 1 | Database & API design (validators, indexes, GridFS, models, test harness) | ✅ **Complete** |
 | 2 | Login & patient records (JWT, roles, access control, audit logging) | ✅ **Complete** |
-| 3 | Frontend with dummy predictions (React + TypeScript) | ⏳ Next |
-| 4 | Model training (APTOS DR + MIT-BIH, patient-wise split) | ⏳ Planned |
+| 3 | Frontend with dummy predictions (React + TypeScript) | ✅ **Complete** |
+| 4 | Model training (APTOS DR + MIT-BIH, patient-wise split) | ⏳ Next |
 | 5 | Model integration, Grad-CAM, beat charts, PDF reports | ⏳ Planned |
 | 6 | Testing, hardening & deployment | ⏳ Planned |
 

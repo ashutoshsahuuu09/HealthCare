@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseEcgText, runMockECG, BEAT_NAMES } from './mockPredict'
 
 function csvFile(rows: number, name = 'strip.csv'): File {
