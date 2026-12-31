@@ -1,0 +1,35 @@
+{
+  "create": "audit_logs",
+  "validationLevel": "moderate",
+  "validationAction": "error",
+  "validator": {
+    "$jsonSchema": {
+      "bsonType": "object",
+      "title": "audit_logs",
+      "description": "Append-only trail of every authentication, record change, screening and file access.",
+      "additionalProperties": false,
+      "required": ["actor_email", "action", "resource_type", "status", "ts"],
+      "properties": {
+        "_id": { "bsonType": "objectId" },
+        "actor_id": { "bsonType": ["objectId", "null"] },
+        "actor_email": { "bsonType": "string", "minLength": 3, "maxLength": 254 },
+        "action": {
+          "bsonType": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        },
+        "resource_type": {
+          "bsonType": "string",
+          "enum": ["auth", "user", "patient", "screening", "report", "file", "dashboard"]
+        },
+        "resource_id": { "bsonType": ["string", "null"], "maxLength": 64 },
+        "status": { "bsonType": "string", "enum": ["success", "failure"] },
+        "detail": { "bsonType": ["object", "null"] },
+        "ip": { "bsonType": ["string", "null"], "maxLength": 64 },
+        "user_agent": { "bsonType": ["string", "null"], "maxLength": 256 },
+        "ts": { "bsonType": "date" }
+      }
+    }
+  }
+}

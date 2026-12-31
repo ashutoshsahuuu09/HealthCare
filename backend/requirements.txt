@@ -1,0 +1,20 @@
+# --- web framework ---
+fastapi>=0.115
+uvicorn[standard]>=0.32
+
+# --- database ---
+motor>=3.6
+
+# --- configuration / validation ---
+pydantic>=2.9
+pydantic-settings>=2.6
+email-validator>=2.0
+
+# --- auth (phase 2) ---
+python-jose[cryptography]>=3.3
+passlib[bcrypt]>=1.7
+bcrypt>=4.0,<4.1 # passlib 1.7.4 is incompatible with bcrypt>=4.1
+
+# --- uploads / reports ---
+python-multipart>=0.0.12
+reportlab>=4.2

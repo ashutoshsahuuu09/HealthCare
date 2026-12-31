@@ -1,0 +1,40 @@
+# --- secrets ---
+.env
+.env.*
+!.env.example
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- node ---
+node_modules/
+dist/
+.vite/
+*.local
+
+# --- datasets (public data, never committed) ---
+data/
+ml/**/outputs/
+ml/**/runs/
+ml/**/checkpoints/
+
+# --- trained weights (regenerate with ml/) ---
+backend/app/ml/**/*.pt
+backend/app/ml/**/*.pth
+backend/app/ml/**/*.onnx
+!backend/app/ml/**/.gitkeep
+
+# --- os / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

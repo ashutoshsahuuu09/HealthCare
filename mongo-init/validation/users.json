@@ -1,0 +1,38 @@
+{
+  "create": "users",
+  "validationLevel": "moderate",
+  "validationAction": "error",
+  "validator": {
+    "$jsonSchema": {
+      "bsonType": "object",
+      "title": "users",
+      "description": "Application accounts. Email is protected by a unique index (uniq_users_email).",
+      "additionalProperties": false,
+      "required": [
+        "email",
+        "full_name",
+        "password_hash",
+        "role",
+        "is_active",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "_id": { "bsonType": "objectId" },
+        "email": {
+          "bsonType": "string",
+          "minLength": 5,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "full_name": { "bsonType": "string", "minLength": 2, "maxLength": 120 },
+        "password_hash": { "bsonType": "string", "minLength": 10, "maxLength": 200 },
+        "role": { "bsonType": "string", "enum": ["admin", "health_worker"] },
+        "is_active": { "bsonType": "bool" },
+        "last_login_at": { "bsonType": ["date", "null"] },
+        "created_at": { "bsonType": "date" },
+        "updated_at": { "bsonType": "date" }
+      }
+    }
+  }
+}

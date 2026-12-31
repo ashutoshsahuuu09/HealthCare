@@ -1,0 +1,12 @@
+# ML runtime: model training (ml/) and inference (backend).
+# Installed into the backend image only when built with INSTALL_ML=true.
+torch>=2.4
+torchvision>=0.19
+numpy>=2.1
+pillow>=10.4
+
+# data preparation & evaluation (ml/)
+pandas>=2.2
+scikit-learn>=1.5
+wfdb>=4.1
+matplotlib>=3.9
